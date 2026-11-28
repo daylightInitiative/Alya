@@ -16,8 +16,8 @@ CREATE TABLE IF NOT EXISTS user_gifs (
 CREATE TABLE IF NOT EXISTS user_timers (
   id INTEGER PRIMARY KEY NOT NULL,
   -- keyed by id
-  -- expired, pending
-  timer_state VARCHAR(25) NOT NULL,
+  timer_state VARCHAR(25) NOT NULL,     -- expired, pending
   expires_at TIMESTAMP,
-  created_at TIMESTAMP
+  creator_id INTEGER NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

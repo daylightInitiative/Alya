@@ -1,4 +1,5 @@
 import logging
+import warnings
 from config import app_config
 
 class CustomFormatter(logging.Formatter):
@@ -28,16 +29,16 @@ class CustomFormatter(logging.Formatter):
         return formatter.format(record)
 
 def getMainLogger() -> logging.Logger:
-    return logging.getLogger(app_config.loggerAlias)
+    return logging.getLogger("")
 
 def setup_logger(log):
-    log.setLevel(app_config.console_log_level) 
+    log.setLevel(logging.DEBUG) 
     
     if log.hasHandlers():
         log.handlers.clear()
 
     console_handler = logging.StreamHandler()
-    console_handler.setLevel(logging.DEBUG)
+    console_handler.setLevel(app_config.console_log_level)
     console_handler.setFormatter(CustomFormatter())
     
     file_handler = logging.FileHandler("app.log")
@@ -49,3 +50,5 @@ def setup_logger(log):
     
     log.addHandler(console_handler)
     log.addHandler(file_handler)
+
+    logging.captureWarnings(True)

@@ -2,9 +2,9 @@ import platform
 import random
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 from logFormat import getMainLogger
-from timer import TimeConverter, duration_to_string
+from timer import TimeConverter, create_timer, duration_to_string, poll_timers
 
 log = getMainLogger()
 
@@ -38,6 +38,13 @@ class General(commands.Cog, name="general"):
         
         self.bot.tree.add_command(self.remove_spoilers_menu)
         self.bot.tree.add_command(self.grab_id_menu)
+        self.log = bot.log if hasattr(bot, "log") else log
+        self.update_user_timers.start() # important for cog tasks
+
+    @tasks.loop(seconds=1) # Every five seconds is a sufficient interval for our precision
+    async def update_user_timers(self) -> None:
+        self.log.info("Heartbeat, tasks")
+        await poll_timers()
 
     async def remove_spoilers(self, interaction: discord.Interaction, message: discord.Message) -> None:
         spoiler_attachment = None
@@ -158,20 +165,29 @@ class General(commands.Cog, name="general"):
             color=0xBEBEFE,
         )
         await context.send(embed=embed)
-
+    
     @commands.hybrid_command(
         name="timer",
         description="Creates a timer given a duration, you will be mentioned after the timer has expired.",
     )
-    async def timer(self, context, duration: TimeConverter) -> None:
+    async def timer(self, context: commands.Context, duration: TimeConverter) -> None:
+        #await context.defer(ephemeral=True)
+
+        # create the timer internally
+        timer_creator_id = context.author.id
+        await create_timer(db=self.db, total_seconds=duration, creator_id=timer_creator_id)
+        self.log.info("Created local timer for %s seconds.", duration)
+        
+        
         display_time = duration_to_string(total_seconds=duration)
         embed = discord.Embed(
             title="Timer set",
             description=f"Set a timer for {display_time}. We will mention you when it has concluded.",
             color=0xBEBEFE,
         )
-        await context.send(embed=embed)
 
+
+        await context.send(embed=embed)
 
     @commands.hybrid_command(
         name="server",
@@ -187,6 +203,23 @@ class General(commands.Cog, name="general"):
             await context.send("I sent you a private message!")
         except discord.Forbidden:
             await context.send(embed=embed)
+
+    @commands.hybrid_command(
+        name="whisper",
+        description="Whisper to someone else.",
+    )
+    @commands.is_owner()
+    async def dm(self, context: commands.Context, user: discord.User, *, message: str) -> None:
+        try:
+            context.defer(ephemeral=True)
+            await user.send(message)
+            await context.send(f"Sent '{message}' to {user.name}")
+            
+        except discord.Forbidden:
+            await context.send(
+                f"Could not message {user.name}. The requested user might have DMs closed.", 
+                ephemeral=True
+            )
 
 
 

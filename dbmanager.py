@@ -72,7 +72,7 @@ class DBManager:
 
         return self.connection
 
-    async def executescript(self, script_str):
+    async def executescript(self, script_str: str):
         async with self._lock:
             conn = await self._get_connection()
 
@@ -108,9 +108,12 @@ class DBManager:
 
                 return DBStatus.SUCCESS
 
+            except sqlite3.OperationalError as e:
+                log.exception(f"Database write query failed: {e}")
+
             except Exception as e:
                 await conn.rollback()
-                log.exception(f"Database write query failed: {e}")
+                log.exception(f"Database exception occured: {e}")
                 raise
 
     async def read(self, query_str, fetch=True, get_columns=False, params=None):
@@ -134,6 +137,9 @@ class DBManager:
 
                     return results
 
-            except Exception as e:
+            except sqlite3.OperationalError as e:
                 log.exception(f"Database read query failed: {e}")
+
+            except Exception as e:
+                log.exception(f"Database exception occured: {e}")
                 raise
