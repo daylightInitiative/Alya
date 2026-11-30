@@ -1,14 +1,17 @@
-import re
-import heapq
-import datetime
+
 from typing import Optional
+from datetime import timezone
 from discord.ext import commands
 from dbmanager import DBManager, deep_get, deep_get_as_type, rows_to_dict
 from logFormat import getMainLogger
+import datetime
 import humanize
 import discord
+import heapq
+import re
 
 from state import BotState
+
 # since we are using discord's AutoShardedBot a variable like this won;t cause problems
 timers_heap = []
 active_timer_ids = set()
@@ -22,13 +25,35 @@ log = getMainLogger()
 TIMER_PENDING = 'pending'
 TIMER_EXPIRED = 'expired'
 
-def set_active_timer(timer):
-    pass
+def seconds_to_timestamp(total_seconds) -> str:
+    td = datetime.timedelta(seconds=total_seconds)
+    data = {}
 
-def print_deltatime(dt) -> str:
-    now = datetime.datetime.now()
-    delta = now - dt
-    return humanize.naturaldelta(delta)
+    data["weeks"] = td.days // 7
+    data["days"] = td.days % 7
+
+    data["hours"], remainder = divmod(td.seconds, 3600)
+    data["minutes"], data["seconds"] = divmod(remainder, 60)
+
+    results = []
+    for interval, value in data.items():
+        if value != 0:
+            unit = interval[:-1] if value == 1 else interval
+            results.append(f"{value} {unit}")
+
+    return ", ".join(results)
+
+def print_deltatime(start_time: datetime.datetime, expires_at: datetime.datetime, min_unit: str = "seconds") -> str:
+    if start_time.tzinfo is None:
+        start_time = start_time.replace(tzinfo=timezone.utc)
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+
+    diff = abs(expires_at - start_time)
+    diff = datetime.timedelta(seconds=round(diff.total_seconds()))
+
+    delta_str = humanize.precisedelta(diff, minimum_unit=min_unit)
+    return delta_str.replace(" and ", ", ")
 
 async def send_user_notification(bot: discord.Client, user_id: int, message: Optional[str] = None, embed: Optional[discord.Embed] = None):
     user = bot.get_user(user_id) or await bot.fetch_user(user_id)
@@ -42,62 +67,55 @@ async def load_timers(db: DBManager):
 
     # capture all previously active timers, they're self cleaning up and incremental culling is not a priority
     timer_rows, timer_cols = await db.read(query_str="""
-        SELECT id, timer_state, created_at, expires_at
+        SELECT id, timer_state, created_at, expires_at, creator_id
             FROM user_timers
             WHERE timer_state != 'expired'
     """, get_columns=True)
 
     fetched_timers = rows_to_dict(timer_rows, timer_cols)
-    log.warning(fetched_timers)
 
     # add the timers to the active set
     # add timerid, 
     for timer in fetched_timers:
         active_timer_ids.add(timer["id"])
-        # now lets add it to the min heap
-        # its important to make a unique value, that way it can always be unique
-        log.info(print_deltatime(timer["expires_at"]))
-
-        heapq.heappush(timers_heap, (timer["expires_at"], timer["id"], timer))
         # we are only going to add an old timer if it is not expired.
-        if timer["expires_at"] >= datetime.datetime.now():
-            #heapq.heappush(timers_heap, (timer["expires_at"], timer["id"], timer))
-            pass
+        if timer["expires_at"] >= datetime.datetime.now() and timer["id"] in active_timer_ids:
+            heapq.heappush(timers_heap, (timer["expires_at"], timer["id"], timer))
         else:
-            # cancelled. killed.
+            log.info("Ommiting a previous expired timer")
             pass
-            #await cancel_timer(db=db, timer_id=timer["id"])
 
-    log.info(active_timer_ids)
-    log.info(timers_heap)
     return
 
-async def cancel_timer(db: DBManager, timer_id):
+async def cancel_timer(db: DBManager, timer_id: int, creator_id: int):
 
     # mark as expired in the database
     # remove from the active timer_id set
+    active_timer_ids.discard(timer_id)
     await db.write(query_str="""
         UPDATE user_timers
             SET timer_state = ?
-        WHERE id = ?;
-    """, params=(TIMER_EXPIRED, timer_id))
-    active_timer_ids.discard(timer_id)
+        WHERE id = ? AND creator_id = ?;
+    """, params=(TIMER_EXPIRED, timer_id, creator_id))
+
+
+
     return
 
 async def create_timer(db: DBManager, total_seconds, creator_id):
 
+    timer_id = None
     try:
         log.info("Created timer for %d seconds", total_seconds)
         
         # create our timedate object from seconds
         td = datetime.datetime.now() + datetime.timedelta(seconds=total_seconds)
 
-        timer_id = deep_get_as_type(
-            await db.write(query_str="""
-                INSERT INTO user_timers (timer_state, expires_at, creator_id) VALUES (?, ?, ?)
-                    RETURNING id
-            """, fetch=True, params=(TIMER_PENDING, td, creator_id)),
-        int, 0)
+        fetch_timer_id = await db.write(query_str="""
+            INSERT INTO user_timers (timer_state, expires_at, creator_id) VALUES (?, ?, ?)
+                RETURNING id
+        """, fetch=True, params=(TIMER_PENDING, td, creator_id))
+        timer_id = deep_get_as_type(fetch_timer_id, int, 0, 0)
 
         heapq.heappush(timers_heap, (td, timer_id, {
             "id": timer_id,
@@ -111,12 +129,10 @@ async def create_timer(db: DBManager, total_seconds, creator_id):
     except Exception as e:
         print(f"Error occured while creating a timer: {e}")
 
-async def poll_timers() -> None:
-    #print("heartbeat")
-    now = datetime.datetime.now()
+    return timer_id
 
-    # (datetime.datetime(2026, 11, 28, 10, 14, 6, 115978), {'id': 1, 'timer_state': 'pending', 'created_at': datetime.datetime(2026, 11, 28, 15, 9, 6), 'expires_at': datetime.datetime(2026, 11, 28, 10, 14, 6, 115978)})
-    log.info(timers_heap)
+async def poll_timers() -> None:
+    now = datetime.datetime.now()
 
     if not timers_heap:
         return
@@ -126,39 +142,19 @@ async def poll_timers() -> None:
         scheduled_time, timer_id, timer = heapq.heappop(timers_heap)
         print(f"Executing timer {timer_id}")
 
-        humanized_timestamp = humanize.naturaltime(scheduled_time, future=False)
+        if not timer_id in active_timer_ids:
+            return
+
+        humanized_timestamp = print_deltatime(timer["created_at"], timer["expires_at"], "seconds")
         embed = discord.Embed(
             title="Timer Concluded",
             description=f"Your timer set for {humanized_timestamp} has finished!",
             color=0xBEBEFE,
         )
 
-        print(timer)
         await send_user_notification(bot=BotState.bot, user_id=timer["creator_id"], message="You have recieved a notification!", embed=embed)
     else:
         pass
-
-def duration_to_string(total_seconds) -> str:
-    td = datetime.timedelta(seconds=total_seconds)
-    data = {}
-
-    data["weeks"] = td.days // 7
-    data["days"] = td.days % 7
-
-    data["hours"], remainder = divmod(td.seconds, 3600)
-    data["minutes"], data["seconds"] = divmod(remainder, 60)
-
-    result_str = ""
-    for index, (interval, value) in enumerate(data.items()):
-        #print(f"index: {index}\tlength:{len(data)}")
-        if value != 0:
-            result_str += f"{value} {interval}"
-        else:
-            continue
-        if index != 0  and index < len(data) - 1:
-            result_str += ", "
-
-    return result_str
 
 # manages the minheap timer scheduling for each user
 class TimeConverter(commands.Converter):

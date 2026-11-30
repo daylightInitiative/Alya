@@ -44,7 +44,7 @@ class DiscordBot(commands.Bot):
         self.bot_prefix = app_config.bot_prefix
 
     async def init_db(self) -> None:
-        self.log.debug("Using database file: %s", app_config.db_filename)
+        self.log.info("Using database file: %s", app_config.db_filename)
         await self.db.initialize()
         with open(SCHEMA_FILE, encoding="utf-8") as file:
             await self.db.executescript(file.read())
@@ -101,13 +101,13 @@ class DiscordBot(commands.Bot):
             minutes, seconds = divmod(error.retry_after, 60)
             embed = discord.Embed(
                 description=f"**Please slow down** - Retry in {round(minutes)}m {round(seconds)}s.",
-                color=0xE02B2B,
+                color=ERROR_EMBED_COLOR,
             )
             await interaction.response.send_message(embed=embed, ephemeral=True)
         elif isinstance(error, app_commands.MissingPermissions):
             embed = discord.Embed(
                 description=f"You lack permissions: {', '.join(error.missing_permissions)}",
-                color=0xE02B2B,
+                color=ERROR_EMBED_COLOR,
             )
             await interaction.response.send_message(embed=embed, ephemeral=True)
         else:
@@ -131,11 +131,11 @@ class DiscordBot(commands.Bot):
             hours = hours % 24
             embed = discord.Embed(
                 description=f"**Please slow down** - You can use this command again in {f'{round(hours)} hours' if round(hours) > 0 else ''} {f'{round(minutes)} minutes' if round(minutes) > 0 else ''} {f'{round(seconds)} seconds' if round(seconds) > 0 else ''}.",
-                color=0xE02B2B,
+                color=ERROR_EMBED_COLOR,
             )
             await context.send(embed=embed)
         elif isinstance(error, commands.NotOwner):
-            # embed = discord.Embed(description="You are not the owner of the bot!", color=0xE02B2B)
+            # embed = discord.Embed(description="You are not the owner of the bot!", color=ERROR_EMBED_COLOR)
             # await context.send(embed=embed)
             if context.guild:
                 self.log.warning(f"{context.author} (ID: {context.author.id}) tried to execute an owner only command in the guild {context.guild.name} (ID: {context.guild.id}), but the user is not an owner of the bot.")
@@ -145,27 +145,27 @@ class DiscordBot(commands.Bot):
         elif isinstance(error, commands.MissingPermissions):
             embed = discord.Embed(
                 description="You are missing the permission(s) `" + ", ".join(error.missing_permissions) + "` to execute this command!",
-                color=0xE02B2B,
+                color=ERROR_EMBED_COLOR,
             )
             await context.send(embed=embed)
         elif isinstance(error, commands.BotMissingPermissions):
             embed = discord.Embed(
                 description="I am missing the permission(s) `" + ", ".join(error.missing_permissions) + "` to fully perform this command!",
-                color=0xE02B2B,
+                color=ERROR_EMBED_COLOR,
             )
             await context.send(embed=embed)
         elif isinstance(error, commands.MissingRequiredArgument):
             embed = discord.Embed(
                 title="Error!",
                 description=str(error).capitalize(),
-                color=0xE02B2B,
+                color=ERROR_EMBED_COLOR,
             )
             await context.send(embed=embed)
         elif isinstance(error, commands.BadArgument):
             embed = discord.Embed(
                 title="Invalid Input",
                 description=str(error),
-                color=0xE02B2B,
+                color=ERROR_EMBED_COLOR,
             )
             await context.send(embed=embed)
         else:

@@ -5,5 +5,8 @@
     "db_filename": "database.db",
     "loggerAlias": "Alya",
 
-    "bot_prefix": "~"
+    "bot_prefix": "~",
+
+    "success_embed_color": "0xca97f7",
+    "error_embed_color": "0xE02B2B"
 }

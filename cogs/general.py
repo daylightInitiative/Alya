@@ -1,10 +1,12 @@
 import platform
 import random
 import discord
+from constants import *
+from dbmanager import DBManager
 from discord import app_commands
 from discord.ext import commands, tasks
 from logFormat import getMainLogger
-from timer import TimeConverter, create_timer, duration_to_string, poll_timers
+from timer import TimeConverter, cancel_timer, create_timer, seconds_to_timestamp, poll_timers
 
 log = getMainLogger()
 
@@ -21,6 +23,33 @@ class FeedbackForm(discord.ui.Modal, title="Feedback"):
         self.interaction = interaction
         self.answer = str(self.feedback)
         self.stop()
+
+class TimerButtons(discord.ui.View):
+    def __init__(self, db: DBManager, creator_id: int, timer_id: int):
+        # timeout=None makes the buttons work indefinitely while the bot is online
+        super().__init__(timeout=None)
+        self.db = db
+        self.creator_id = creator_id
+        self.timer_id = timer_id
+
+    @discord.ui.button(label="Delete Timer", style=discord.ButtonStyle.primary, emoji="🗑️", custom_id="delete_timer")
+    async def click_me_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        # ephemeral=True makes the reply v isible only to the user who clicked
+
+        if interaction.user.id != self.creator_id:
+            await interaction.response.send_message("Only the timer creator can delete this.", ephemeral=True)
+            return
+
+        await interaction.response.defer(ephemeral=True)
+        try:
+            await cancel_timer(db=self.db, timer_id=self.timer_id, creator_id=self.creator_id)
+            await interaction.followup.send("Successfully deleted timer.", ephemeral=True)
+            button.disabled = True
+            await interaction.message.edit(view=self)
+        except Exception as e:
+            await interaction.followup.send("Failed to delete timer.", ephemeral=True)
+            log.info(f"Error occurred while deleting a timer: {e}")
+
 
 class General(commands.Cog, name="general"):
     def __init__(self, bot) -> None:
@@ -43,7 +72,6 @@ class General(commands.Cog, name="general"):
 
     @tasks.loop(seconds=1) # Every five seconds is a sufficient interval for our precision
     async def update_user_timers(self) -> None:
-        self.log.info("Heartbeat, tasks")
         await poll_timers()
 
     async def remove_spoilers(self, interaction: discord.Interaction, message: discord.Message) -> None:
@@ -55,7 +83,7 @@ class General(commands.Cog, name="general"):
         embed = discord.Embed(
             title="Message without spoilers",
             description=message.content.replace("||", ""),
-            color=0xBEBEFE,
+            color=SUCCESS_EMBED_COLOR,
         )
         if spoiler_attachment is not None:
             embed.set_image(url=attachment.url)
@@ -64,7 +92,7 @@ class General(commands.Cog, name="general"):
     async def grab_id(self, interaction: discord.Interaction, user: discord.User) -> None:
         embed = discord.Embed(
             description=f"The ID of {user.mention} is `{user.id}`.",
-            color=0xBEBEFE,
+            color=SUCCESS_EMBED_COLOR,
         )
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -85,7 +113,7 @@ class General(commands.Cog, name="general"):
     )
     async def help(self, context) -> None:
         embed = discord.Embed(
-            title="Help", description="List of available commands:", color=0xBEBEFE
+            title="Help", description="List of available commands:", color=SUCCESS_EMBED_COLOR
         )
         for i in self.bot.cogs:
             if i == "owner" and not (await self.bot.is_owner(context.author)):
@@ -109,7 +137,7 @@ class General(commands.Cog, name="general"):
     async def botinfo(self, context) -> None:
         embed = discord.Embed(
             description="Alya Bot",
-            color=0xBEBEFE,
+            color=SUCCESS_EMBED_COLOR,
         )
         embed.set_author(name="Bot Information")
         embed.add_field(name="Owner:", value="https://github.com/daylightInitiative", inline=True)
@@ -141,7 +169,7 @@ class General(commands.Cog, name="general"):
         roles = ", ".join(roles)
 
         embed = discord.Embed(
-            title="**Server Name:**", description=f"{context.guild}", color=0xBEBEFE
+            title="**Server Name:**", description=f"{context.guild}", color=SUCCESS_EMBED_COLOR
         )
         if context.guild.icon is not None:
             embed.set_thumbnail(url=context.guild.icon.url)
@@ -162,7 +190,7 @@ class General(commands.Cog, name="general"):
         embed = discord.Embed(
             title="Pong!",
             description=f"The bot latency is {round(self.bot.latency * 1000)}ms.",
-            color=0xBEBEFE,
+            color=SUCCESS_EMBED_COLOR,
         )
         await context.send(embed=embed)
     
@@ -175,19 +203,17 @@ class General(commands.Cog, name="general"):
 
         # create the timer internally
         timer_creator_id = context.author.id
-        await create_timer(db=self.db, total_seconds=duration, creator_id=timer_creator_id)
-        self.log.info("Created local timer for %s seconds.", duration)
-        
-        
-        display_time = duration_to_string(total_seconds=duration)
+        timer_id = await create_timer(db=self.db, total_seconds=duration, creator_id=timer_creator_id)
+
+        display_time = seconds_to_timestamp(total_seconds=duration)
         embed = discord.Embed(
             title="Timer set",
             description=f"Set a timer for {display_time}. We will mention you when it has concluded.",
-            color=0xBEBEFE,
+            color=SUCCESS_EMBED_COLOR,
         )
 
-
-        await context.send(embed=embed)
+        context_view = TimerButtons(db=self.db, creator_id=timer_creator_id, timer_id=timer_id)
+        await context.send(embed=embed, view=context_view)
 
     @commands.hybrid_command(
         name="server",

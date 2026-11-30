@@ -55,7 +55,7 @@ class DBManager:
             self.connection.row_factory = aiosqlite.Row
             await self.connection.execute("PRAGMA foreign_keys = ON")
         except Exception:
-            log.exception("Failed to initialize SQLite database")
+            log.info("Failed to initialize SQLite database")
             raise
 
     async def close(self):
@@ -80,7 +80,7 @@ class DBManager:
                 await conn.executescript(script_str)
             except Exception as e:
                 # executescript automatically rollsback on error
-                log.exception(f"Execute script query failed: {e}")
+                log.info(f"Execute script query failed: {e}")
                 raise
 
     async def write(self, query_str, fetch=False, get_columns=False, params=None):
@@ -109,11 +109,11 @@ class DBManager:
                 return DBStatus.SUCCESS
 
             except sqlite3.OperationalError as e:
-                log.exception(f"Database write query failed: {e}")
+                log.info(f"Database write query failed: {e}")
 
             except Exception as e:
                 await conn.rollback()
-                log.exception(f"Database exception occured: {e}")
+                log.info(f"Database exception occured: {e}")
                 raise
 
     async def read(self, query_str, fetch=True, get_columns=False, params=None):
@@ -138,8 +138,8 @@ class DBManager:
                     return results
 
             except sqlite3.OperationalError as e:
-                log.exception(f"Database read query failed: {e}")
+                log.info(f"Database read query failed: {e}")
 
             except Exception as e:
-                log.exception(f"Database exception occured: {e}")
+                log.info(f"Database exception occured: {e}")
                 raise

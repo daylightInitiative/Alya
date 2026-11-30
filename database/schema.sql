@@ -21,3 +21,11 @@ CREATE TABLE IF NOT EXISTS user_timers (
   creator_id INTEGER NOT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS user_gifs (
+  id INTEGER PRIMARY KEY NOT NULL,
+  -- keyed by id
+  content_url TEXT NOT NULL,
+  creator_id INTEGER NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
